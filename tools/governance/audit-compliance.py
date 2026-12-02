@@ -1,21 +1,33 @@
-from pathlib import Path
+#!/usr/bin/env python3
+"""Repository governance compliance audit.
+
+Validates mandatory instruction contracts, skill frontmatter, dynamic skill
+routing, multi-tool skill mirror parity, reference integrity, portability
+(no leaked machine-specific user paths), and tasks governance templates.
+"""
+
+from __future__ import annotations
+
 import argparse
 import os
 import re
 import sys
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 TASKS = ROOT / "tasks"
-TASKS.mkdir(exist_ok=True)
 OUT = TASKS / "compliance-report.md"
 
 GATE = "## Mandatory final code review, cross-validation, and factual integrity"
 ORCH = "## Mandatory multi-agent orchestration skill"
 DAG = "Template DAG 100% compliance"
 PREFLIGHT_OK = "Preflight OK:"
-PREFLIGHT_BLOCK = "BLOCKED: preflight incompleto"
+PREFLIGHT_BLOCKS = (
+    "BLOCKED: preflight incompleto",
+    "BLOCKED: incomplete preflight",
+    "BLOCKED: preflight incomplete",
+)
 CONTEXT7 = "Context7"
-MCP_CONSENT = "Before connecting to any MCP server, request user confirmation"
 COPILOT_CLI = "Copilot CLI"
 COPILOT_SKILLS = ".github/skills/"
 COPILOT_GLOBAL_SKILLS = "~/.copilot/skills/"
@@ -24,22 +36,70 @@ MCP_GEMINI_CONFIG = ".gemini/antigravity/mcp_config.json"
 MCP_PROFILE_CONFIG = "profiles/*/mcp.json"
 TASKS_READ_1 = "tasks/todo.md"
 TASKS_READ_2 = "tasks/lessons.md"
-LESSONS_TEMPLATE = "# Lessons Learned\n\nRegistre aqui licoes apos correcoes explicitas do usuario para evitar repeticao de erros.\n\n- Data:\n- Contexto:\n- Correcao recebida:\n- Regra preventiva:\n- Como validar na proxima vez:\n"
-TODO_TEMPLATE = "# Task Plan\n\nRegistre aqui as tarefas nao triviais em execucao neste repositorio ou workspace.\n\n- Objetivo:\n- Plano de execucao:\n+- Evidencias esperadas:\n+- Status/Resultado:\n".replace(
-    "+-", "-"
+
+LESSONS_TEMPLATES = (
+    (
+        "# Lessons Learned\n\n"
+        "Registre aqui licoes apos correcoes explicitas do usuario para evitar repeticao de erros.\n\n"
+        "- Data:\n"
+        "- Contexto:\n"
+        "- Correcao recebida:\n"
+        "- Regra preventiva:\n"
+        "- Como validar na proxima vez:\n"
+    ),
+    (
+        "# Lessons Learned\n\n"
+        "Log lessons here after explicit user corrections to avoid repeating mistakes.\n\n"
+        "- Date:\n"
+        "- Context:\n"
+        "- Correction received:\n"
+        "- Preventive rule:\n"
+        "- How to validate next time:\n"
+    ),
 )
+
+TODO_TEMPLATES = (
+    (
+        "# Task Plan\n\n"
+        "Registre aqui as tarefas nao triviais em execucao neste repositorio ou workspace.\n\n"
+        "- Objetivo:\n"
+        "- Plano de execucao:\n"
+        "- Evidencias esperadas:\n"
+        "- Status/Resultado:\n"
+    ),
+    (
+        "# Task Plan\n\n"
+        "Log non-trivial tasks being executed in this repository or workspace here.\n\n"
+        "- Objective:\n"
+        "- Execution plan:\n"
+        "- Expected evidence:\n"
+        "- Status/Result:\n"
+    ),
+)
+
 TASKS_PLACEHOLDERS = {
     "# Lessons\n",
     "# Todo\n",
     "# TODO\n",
     "Use este arquivo para tarefas nao triviais",
     "## Template",
+    "- Nenhuma licao registrada ainda.",
+    "- No lessons recorded yet.",
 }
+
 COMMIT_POLICY = ".github/copilot-commit-message-instructions.md"
 JDK_ENV = "jdk-env.ps1"
 JAVA_VERSION = "java -version"
 GRADLE_WRAPPER = "gradlew-jdk.ps1"
 MAVEN_WRAPPER = "mvn-jdk.ps1"
+
+GOVERNANCE_REGISTRY_FILE = "docs/ownership-registry.md"
+GOVERNANCE_REGISTRY_MARKERS = [
+    "Advisory only",
+    "ecosystem:",
+    "hub_path:",
+    "governance_repo:",
+]
 
 MANDATORY_PATTERNS = [
     "**/PRE-FLIGHT.md",
@@ -62,67 +122,71 @@ REFERENCE_PATTERNS = [
     "**/.vscode/settings.json",
 ]
 
+PORTABILITY_PATTERNS = [
+    "PRE-FLIGHT.md",
+    "PRE-FLIGHT-PROMPT.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "GEMINI.md",
+    "README.md",
+    "opencode.json",
+    ".copilot/**/*.md",
+    ".github/**/*.md",
+    ".github/**/*.yml",
+    ".github/**/*.yaml",
+    ".agent/**/*.md",
+    ".opencode/**/*.md",
+    ".cursor/**/*.mdc",
+    "docs/**/*.md",
+    "scripts/**/*",
+    "tools/governance/**/*",
+]
+
+MACHINE_PATH_REGEXES = [
+    re.compile(r"/home/(?!(?:user|username|dev|developer|example)\b)[a-zA-Z0-9._-]+/"),
+    re.compile(r"/media/(?!(?:user|username|disk|drive|example)\b)[a-zA-Z0-9._-]+/"),
+    re.compile(r"/Users/(?!(?:user|username|dev|developer|example)\b)[a-zA-Z0-9._-]+/"),
+    re.compile(
+        r"[A-Za-z]:[/\\]Users[/\\](?!(?:user|username|dev|developer|example|\.\.\.)\b)[a-zA-Z0-9._-]+[/\\]"
+    ),
+]
+
 
 def is_ignored(path: Path) -> bool:
     value = path.as_posix().lower()
-    return (
-        "/.history/" in value
-        or "/.stryker-tmp/" in value
-        or "/bin/" in value
-        or value.startswith(".history/")
-        or value.startswith(".stryker-tmp/")
-        or value.startswith("bin/")
+    ignored_segments = (
+        "/.git/",
+        "/.history/",
+        "/.stryker-tmp/",
+        "/node_modules/",
+        "/__pycache__/",
+        "/bin/",
+        "/dist/",
+        "/build/",
+        "/target/",
     )
+    if any(seg in value for seg in ignored_segments):
+        return True
+    return value.startswith((".git/", ".history/", ".stryker-tmp/", "node_modules/", "bin/"))
 
 
-def collect(patterns):
-    files = []
+def collect(patterns: list[str]) -> list[Path]:
+    files: set[Path] = set()
     for pattern in patterns:
-        files.extend(ROOT.glob(pattern))
-    return sorted({path for path in files if path.exists() and not is_ignored(path)})
+        for path in ROOT.glob(pattern):
+            if path.is_file() and not is_ignored(path):
+                files.add(path)
+    return sorted(files)
 
 
 def read_text(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="ignore")
 
 
-def existing_mcp_runtime_targets():
-    home = Path.home()
-    targets = [
-        home / ".config" / "opencode" / "opencode.json",
-        home / ".copilot" / "mcp-config.json",
-        home / ".gemini" / "antigravity" / "mcp_config.json",
-        home / ".config" / "Code" / "User" / "mcp.json",
-    ]
-    linux_profiles = home / ".config" / "Code" / "User" / "profiles"
-    if linux_profiles.exists():
-        targets.extend(sorted(linux_profiles.glob("*/mcp.json")))
-    appdata = os.environ.get("APPDATA")
-    if appdata:
-        appdata_path = Path(appdata)
-        targets.append(appdata_path / "Code" / "User" / "mcp.json")
-        windows_profiles = appdata_path / "Code" / "User" / "profiles"
-        if windows_profiles.exists():
-            targets.extend(sorted(windows_profiles.glob("*/mcp.json")))
-        targets.append(appdata_path / "Antigravity" / "User" / "mcp.json")
-    return targets
-
-
-def has_context7_runtime_reference(path: Path) -> bool:
-    return path.exists() and "context7" in read_text(path).lower()
-
-
-def has_context7_credential_source() -> bool:
-    if os.environ.get("CONTEXT7_API_KEY"):
-        return True
-    home = Path.home()
-    env_targets = [
-        home / ".config" / "environment.d" / "mcp.conf",
-        home / ".config" / "mcp" / "mcp.env",
-    ]
-    return any(
-        path.exists() and "CONTEXT7_API_KEY" in read_text(path) for path in env_targets
-    )
+def write_lf(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(content)
 
 
 def rel(path: Path) -> str:
@@ -132,7 +196,7 @@ def rel(path: Path) -> str:
         return path.as_posix()
 
 
-def add_finding(bucket: dict, category: str, path: Path, reason: str, fix: str):
+def add_finding(bucket: dict, category: str, path: Path, reason: str, fix: str) -> None:
     bucket.setdefault(category, []).append(
         {
             "path": rel(path),
@@ -142,23 +206,26 @@ def add_finding(bucket: dict, category: str, path: Path, reason: str, fix: str):
     )
 
 
-def extract_quoted_path_candidates(text: str):
-    out = []
-    for match in re.finditer(r'["\']([^"\']+\.(?:md|json))["\']', text, re.I):
+def extract_quoted_path_candidates(text: str) -> list[str]:
+    out: list[str] = []
+    ext_pattern = r"(?:md|json|sh|ps1|py|bat|cmd|mjs|cjs)"
+    for match in re.finditer(rf'["\']([^"\']+\.{ext_pattern})["\']', text, re.I):
         raw = match.group(1).strip()
         if (
             not raw
             or "://" in raw
-            or raw.startswith("<")
-            or raw.startswith("${")
-            or raw.startswith("%")
+            or raw.startswith(("<", "${", "%", "~", "{env:"))
             or "*" in raw
+            or "..." in raw
         ):
             continue
         lowered = raw.lower()
-        if any(
+        is_explicit_path = raw.startswith(("./", "../", "/")) or bool(
+            re.match(r"^[A-Za-z]:[/\\]", raw)
+        )
+        is_known_surface = any(
             token in lowered
-            for token in [
+            for token in (
                 ".copilot/",
                 ".github/",
                 ".agent/",
@@ -171,8 +238,9 @@ def extract_quoted_path_candidates(text: str):
                 "copilot-instructions.md",
                 "opencode.json",
                 "skill.md",
-            ]
-        ):
+            )
+        )
+        if is_explicit_path or is_known_surface:
             out.append(raw)
     return out
 
@@ -190,7 +258,7 @@ def resolve_candidate(base: Path, candidate: str) -> Path:
     return (base / normalized).resolve()
 
 
-def check_reference_integrity(reference_files, findings):
+def check_reference_integrity(reference_files: list[Path], findings: dict) -> None:
     for file_path in reference_files:
         text = read_text(file_path)
         base = (
@@ -206,11 +274,26 @@ def check_reference_integrity(reference_files, findings):
                     "broken_refs",
                     file_path,
                     f"Referenced path does not exist: {candidate}",
-                    "Fix or remove stale path reference in workspace/tool settings.",
+                    "Fix or remove stale/non-portable path reference in workspace or tool config.",
                 )
 
 
-def check_core_contracts(files, findings):
+def has_preflight_block_marker(text: str) -> bool:
+    return any(marker in text for marker in PREFLIGHT_BLOCKS)
+
+
+def has_mcp_consent_contract(text: str) -> bool:
+    lowered = text.lower()
+    has_consent = (
+        "user confirmation" in lowered
+        or "explicit consent" in lowered
+        or "confirmacao explicita" in lowered
+    )
+    has_redaction = "never print secret" in lowered or "redacted" in lowered
+    return "mcp" in lowered and has_consent and has_redaction
+
+
+def check_core_contracts(files: list[Path], findings: dict) -> None:
     root_core = {
         (ROOT / "PRE-FLIGHT.md").resolve(),
         (ROOT / "AGENTS.md").resolve(),
@@ -227,6 +310,16 @@ def check_core_contracts(files, findings):
         "base-instructions.md",
         "copilot-instructions.md",
     }
+
+    commit_policy_file = ROOT / COMMIT_POLICY
+    if not commit_policy_file.is_file():
+        add_finding(
+            findings,
+            "missing_commit_policy",
+            commit_policy_file,
+            f"Commit policy file `{COMMIT_POLICY}` is missing on disk.",
+            f"Create `{COMMIT_POLICY}` with the repository commit-message policy.",
+        )
 
     for file_path in files:
         if file_path.suffix != ".md":
@@ -276,15 +369,32 @@ def check_core_contracts(files, findings):
                     "Skill file missing YAML frontmatter name/description.",
                     "Add YAML frontmatter with at least `name:` and `description:`.",
                 )
+            else:
+                name_match = re.search(r"^name:\s*(.+)$", match.group(1), re.M)
+                declared_name = name_match.group(1).strip().strip("\"'") if name_match else ""
+                expected_name = file_path.parent.name
+                if declared_name and declared_name != expected_name:
+                    add_finding(
+                        findings,
+                        "skill_frontmatter",
+                        file_path,
+                        f"Skill frontmatter name `{declared_name}` does not match folder `{expected_name}`.",
+                        f"Align YAML frontmatter `name: {expected_name}` with its folder name.",
+                    )
 
-        if is_root_core and name in {"pre-flight.md", "copilot-instructions.md"}:
-            if PREFLIGHT_OK not in text or PREFLIGHT_BLOCK not in text:
+        if is_root_core and name in {
+            "pre-flight.md",
+            "agents.md",
+            "gemini.md",
+            "copilot-instructions.md",
+        }:
+            if PREFLIGHT_OK not in text or not has_preflight_block_marker(text):
                 add_finding(
                     findings,
                     "missing_preflight_gate",
                     file_path,
-                    "Hard preflight strings are incomplete.",
-                    "Ensure both `Preflight OK:` and `BLOCKED: preflight incompleto` are present.",
+                    "Hard preflight gate strings are incomplete.",
+                    "Ensure `Preflight OK:` and `BLOCKED: preflight incompleto` (or `BLOCKED: incomplete preflight`) are present.",
                 )
 
         if (
@@ -307,15 +417,15 @@ def check_core_contracts(files, findings):
                     "missing_context7_policy",
                     file_path,
                     "Context7 policy reference is missing.",
-                    "Add mandatory Context7 consultation policy for implementation/refactor/review.",
+                    "Add Context7 consultation policy (prefer when available, with official-docs fallback).",
                 )
-            if MCP_CONSENT not in text:
+            if not has_mcp_consent_contract(text):
                 add_finding(
                     findings,
                     "missing_mcp_consent",
                     file_path,
-                    "MCP connection consent sentence is missing.",
-                    "Add explicit consent requirement before MCP connection.",
+                    "MCP credential consent/redaction contract is missing.",
+                    "Document explicit user confirmation for sensitive/mutating/new MCP connections and redaction of secrets.",
                 )
             if (
                 MCP_COPILOT_CONFIG not in text
@@ -327,7 +437,7 @@ def check_core_contracts(files, findings):
                     "incomplete_mcp_search",
                     file_path,
                     "MCP discovery order does not cover Copilot config, Antigravity MCP config, and VS Code profile MCP files.",
-                    "Add .copilot/mcp-config.json, ~/.gemini/antigravity/mcp_config.json, and profiles/*/mcp.json to the discovery instructions.",
+                    "Include .copilot/mcp-config.json, ~/.gemini/antigravity/mcp_config.json, and profiles/*/mcp.json in discovery rules.",
                 )
             if COPILOT_CLI not in text:
                 add_finding(
@@ -335,7 +445,7 @@ def check_core_contracts(files, findings):
                     "missing_copilot_cli_contract",
                     file_path,
                     "Copilot CLI is not explicitly modeled as a first-class tool.",
-                    "Mention GitHub Copilot CLI alongside OpenCode, Copilot VS Code, and Antigravity.",
+                    "Mention GitHub Copilot CLI alongside OpenCode, Copilot VS Code, Claude Code, and Antigravity.",
                 )
 
         if is_root_core and name in {
@@ -371,28 +481,28 @@ def check_core_contracts(files, findings):
                 )
 
 
-def check_tasks_files(findings):
+def check_tasks_files(findings: dict) -> None:
     checks = [
-        (TASKS / "lessons.md", LESSONS_TEMPLATE, "tasks_lessons_template_drift"),
-        (TASKS / "todo.md", TODO_TEMPLATE, "tasks_todo_template_drift"),
+        (TASKS / "lessons.md", LESSONS_TEMPLATES, "tasks_lessons_template_drift"),
+        (TASKS / "todo.md", TODO_TEMPLATES, "tasks_todo_template_drift"),
     ]
-    for path, template, category in checks:
+    for path, templates, category in checks:
         if not path.exists():
             add_finding(
                 findings,
                 category,
                 path,
                 "Tasks governance file is missing.",
-                "Create the file with the exact canonical top block before adding repository-specific entries.",
+                "Create the file with the canonical top block (pt-BR or en) before adding entries.",
             )
             continue
-        text = read_text(path)
-        if not text.startswith(template):
+        text = read_text(path).replace("\r\n", "\n")
+        if not any(text.startswith(tpl) for tpl in templates):
             add_finding(
                 findings,
                 category,
                 path,
-                "Tasks governance file does not preserve the exact canonical top block.",
+                "Tasks governance file does not preserve the canonical top block (pt-BR or en).",
                 "Restore the exact canonical top block and keep historical content only below it.",
             )
         for placeholder in TASKS_PLACEHOLDERS:
@@ -407,39 +517,114 @@ def check_tasks_files(findings):
                 break
 
 
-def check_skill_routing(findings):
-    routing_files = [
-        ROOT / "PRE-FLIGHT.md",
-        ROOT / "AGENTS.md",
-        ROOT / "GEMINI.md",
-        ROOT / ".github" / "copilot-instructions.md",
-    ]
-    routed_skills = {
-        "frontend-design": "Reference frontend-design in at least one core routing file.",
-        "gh-operations": "Reference gh-operations in at least one core routing file.",
-        "testing-standards": "Reference testing-standards in at least one core routing file.",
-    }
-    for skill_name, fix in routed_skills.items():
-        skill_sources = [
-            ROOT / ".opencode" / "skills" / skill_name / "SKILL.md",
-            ROOT / ".agent" / "skills" / skill_name / "SKILL.md",
-            ROOT / ".github" / "skills" / skill_name / "SKILL.md",
-        ]
-        if not any(path.exists() for path in skill_sources):
+def discover_local_skill_names() -> set[str]:
+    names: set[str] = set()
+    for folder in (".agent/skills", ".github/skills", ".opencode/skills", ".claude/skills"):
+        base = ROOT / folder
+        if not base.is_dir():
             continue
-        if not any(
-            path.exists() and skill_name in read_text(path) for path in routing_files
-        ):
+        for skill_file in base.glob("*/SKILL.md"):
+            if not is_ignored(skill_file):
+                names.add(skill_file.parent.name)
+    return names
+
+
+def skill_matches_routing_text(skill_name: str, text: str) -> bool:
+    if skill_name in text:
+        return True
+    if "-" in skill_name:
+        prefix = skill_name.split("-", 1)[0]
+        if f"{prefix}-*" in text:
+            return True
+    return False
+
+
+def check_skill_routing(findings: dict) -> None:
+    routing_files = [
+        path
+        for path in (
+            ROOT / "PRE-FLIGHT.md",
+            ROOT / "AGENTS.md",
+            ROOT / "CLAUDE.md",
+            ROOT / "GEMINI.md",
+            ROOT / ".github" / "copilot-instructions.md",
+        )
+        if path.is_file()
+    ]
+    routing_texts = [read_text(path) for path in routing_files]
+    for skill_name in sorted(discover_local_skill_names()):
+        if not any(skill_matches_routing_text(skill_name, txt) for txt in routing_texts):
             add_finding(
                 findings,
                 "missing_skill_routing",
-                ROOT / "PRE-FLIGHT.md",
-                f"{skill_name} skill exists without routing mention in core instruction files.",
-                fix,
+                ROOT / "AGENTS.md",
+                f"Local skill `{skill_name}` exists on disk without routing mention in core instruction files.",
+                f"Reference `{skill_name}` (or its `<family>-*` glob) in AGENTS.md / PRE-FLIGHT.md / CLAUDE.md.",
             )
 
 
-def check_java_multi_agent_contract(findings):
+def normalize_skill_content(text: str) -> str:
+    lines = [line.rstrip() for line in text.replace("\r\n", "\n").split("\n")]
+    return "\n".join(lines).strip()
+
+
+def check_copilot_cli_skill_mirrors(findings: dict) -> None:
+    skill_names = discover_local_skill_names()
+    if not skill_names:
+        return
+
+    candidate_trees = [
+        (".github/skills", ROOT / ".github" / "skills"),
+        (".opencode/skills", ROOT / ".opencode" / "skills"),
+    ]
+    if (ROOT / ".agent").exists():
+        candidate_trees.append((".agent/skills", ROOT / ".agent" / "skills"))
+
+    for name in sorted(skill_names):
+        present: dict[str, Path] = {}
+        for label, tree_root in candidate_trees:
+            target = tree_root / name / "SKILL.md"
+            if not target.is_file():
+                add_finding(
+                    findings,
+                    "missing_copilot_cli_skill_mirror",
+                    tree_root,
+                    f"Missing local skill mirror for `{name}` under `{label}/`.",
+                    f"Run `python tools/governance/sync-skills.py` or create `{label}/{name}/SKILL.md`.",
+                )
+            else:
+                present[label] = target
+
+        if len(present) > 1:
+            normalized_map = {
+                label: normalize_skill_content(read_text(path))
+                for label, path in present.items()
+            }
+            unique_contents = set(normalized_map.values())
+            if len(unique_contents) > 1:
+                labels_str = ", ".join(sorted(present.keys()))
+                first_path = next(iter(present.values()))
+                add_finding(
+                    findings,
+                    "skill_mirror_content_drift",
+                    first_path,
+                    f"Skill `{name}` content differs across local mirrors ({labels_str}).",
+                    "Synchronize skill mirrors with `python tools/governance/sync-skills.py`.",
+                )
+
+        if name == "orchestrate-multi-agents" and present:
+            sample_path = next(iter(present.values()))
+            if DAG not in read_text(sample_path):
+                add_finding(
+                    findings,
+                    "missing_dag_reference",
+                    sample_path,
+                    f"`orchestrate-multi-agents` skill does not define `{DAG}` required by root instructions.",
+                    f"Include the `{DAG}` template section inside `orchestrate-multi-agents/SKILL.md`.",
+                )
+
+
+def check_java_multi_agent_contract(findings: dict) -> None:
     has_gradle = (ROOT / "scripts" / GRADLE_WRAPPER).exists()
     has_maven = (ROOT / "scripts" / MAVEN_WRAPPER).exists()
     if not (has_gradle or has_maven):
@@ -472,37 +657,33 @@ def check_java_multi_agent_contract(findings):
             )
 
 
-def check_copilot_cli_skill_mirrors(findings):
-    source_names = set()
-    for base in [ROOT / ".opencode" / "skills", ROOT / ".agent" / "skills"]:
-        if not base.exists():
+def check_portability_leaks(findings: dict, include_history: bool = False) -> None:
+    patterns = list(PORTABILITY_PATTERNS)
+    if include_history:
+        patterns.extend(["tasks/*.md", "plans/*.md"])
+    for file_path in collect(patterns):
+        if file_path.name.endswith("-report.md"):
             continue
-        for skill in base.glob("*/SKILL.md"):
-            if is_ignored(skill):
-                continue
-            source_names.add(skill.parent.name)
-    for name in sorted(source_names):
-        target = ROOT / ".github" / "skills" / name / "SKILL.md"
-        if not target.exists():
-            add_finding(
-                findings,
-                "missing_copilot_cli_skill_mirror",
-                ROOT / ".github",
-                f"Missing Copilot CLI local skill mirror for `{name}`.",
-                f"Create `.github/skills/{name}/SKILL.md` aligned with the local skill source.",
-            )
+        text = read_text(file_path)
+        for regex in MACHINE_PATH_REGEXES:
+            match = regex.search(text)
+            if match:
+                snippet = match.group(0)
+                add_finding(
+                    findings,
+                    "machine_path_leak",
+                    file_path,
+                    f"Hardcoded machine/user-specific path detected: `{snippet}`",
+                    "Replace hardcoded user/mount paths with workspace-relative paths, `~`, `$HOME`, or `<workspace-root>` placeholders.",
+                )
+                break
 
 
-def check_global_copilot_cli_skills(findings):
+def check_global_copilot_cli_skills(findings: dict) -> None:
     home = Path.home()
     opencode_root = home / ".config" / "opencode" / "skills"
     copilot_root = home / ".copilot" / "skills"
-    required = {
-        "development-standards",
-        "code-review",
-        "orchestrate-multi-agents",
-        "gh-operations",
-    }
+    required = {"development-standards", "code-review", "orchestrate-multi-agents"}
     if (opencode_root / "frontend-design" / "SKILL.md").exists():
         required.add("frontend-design")
     for name in sorted(required):
@@ -516,50 +697,83 @@ def check_global_copilot_cli_skills(findings):
             )
 
 
-def check_user_mcp_runtime(findings):
+def check_user_mcp_runtime(findings: dict) -> None:
     home = Path.home()
-    runtime_targets = existing_mcp_runtime_targets()
-    wrapper_targets = [
-        home / ".config" / "mcp" / "wrappers" / "context7-mcp.sh",
-        home / ".config" / "mcp" / "wrappers" / "context7-mcp.bat",
-        home / ".config" / "mcp" / "wrappers" / "context7-mcp.ps1",
+    appdata = Path(os.environ["APPDATA"]) if os.environ.get("APPDATA") else None
+    runtime_targets = [
+        home / ".config" / "opencode" / "opencode.json",
+        home / ".copilot" / "mcp-config.json",
+        home / ".gemini" / "antigravity" / "mcp_config.json",
     ]
-    found_context7 = any(
-        has_context7_runtime_reference(path) for path in runtime_targets
-    )
-    if not found_context7:
-        found_context7 = any(
-            path.exists() and "context7" in read_text(path).lower()
-            for path in wrapper_targets
+    if appdata:
+        runtime_targets.extend(
+            [
+                appdata / "Code" / "User" / "mcp.json",
+                appdata / "Antigravity" / "User" / "mcp.json",
+            ]
         )
+        profiles_root = appdata / "Code" / "User" / "profiles"
+        if profiles_root.exists():
+            runtime_targets.extend(sorted(profiles_root.glob("*/mcp.json")))
+    found_context7 = False
+    for path in runtime_targets:
+        if path.exists():
+            text = read_text(path)
+            if "context7" in text.lower():
+                found_context7 = True
+                break
     if not found_context7:
         add_finding(
             findings,
             "missing_context7_runtime_config",
             ROOT / "tools" / "governance" / "audit-compliance.py",
             "Context7 runtime configuration was not found in user/global MCP configs.",
-            "Configure Context7 in OpenCode, Copilot, and Antigravity MCP config files.",
-        )
-    if not has_context7_credential_source():
-        add_finding(
-            findings,
-            "missing_context7_env",
-            ROOT / "tools" / "governance" / "audit-compliance.py",
-            "CONTEXT7_API_KEY user environment variable is not available in the current process.",
-            "Set CONTEXT7_API_KEY at user level and restart tool sessions.",
+            "Configure Context7 in OpenCode, Copilot, or Antigravity MCP config files when available.",
         )
 
 
-def count_findings(findings, keys):
+def check_governance_registries(findings: dict, workspace_root: Path | None = None) -> None:
+    scan_root = workspace_root or ROOT.parent
+    if not scan_root.is_dir():
+        return
+    for gov_path in sorted(scan_root.glob("*-governance")):
+        if not gov_path.is_dir():
+            continue
+        if not (gov_path / "tools" / "governance" / "audit-self.py").is_file():
+            continue
+        registry = gov_path / GOVERNANCE_REGISTRY_FILE
+        if not registry.is_file():
+            add_finding(
+                findings,
+                "missing_governance_registry",
+                registry,
+                f"Governance repo `{gov_path.name}` is missing `{GOVERNANCE_REGISTRY_FILE}`.",
+                f"Create `{GOVERNANCE_REGISTRY_FILE}` following docs/ownership-registry-spec.md.",
+            )
+            continue
+        text = read_text(registry)
+        missing = [m for m in GOVERNANCE_REGISTRY_MARKERS if m not in text]
+        if missing:
+            add_finding(
+                findings,
+                "governance_registry_schema_incomplete",
+                registry,
+                f"Registry in `{gov_path.name}` is missing required markers: {', '.join(missing)}.",
+                "Update the registry to include all required markers per docs/ownership-registry-spec.md.",
+            )
+
+
+def count_findings(findings: dict, keys: set[str]) -> int:
     return sum(len(findings.get(key, [])) for key in keys)
 
 
-def score_from_findings(findings):
+def score_from_findings(findings: dict) -> tuple[int, int, int, int]:
     critical_keys = {
         "missing_preflight_gate",
         "skill_frontmatter",
         "broken_refs",
         "missing_commit_policy",
+        "machine_path_leak",
     }
     major_keys = {
         "missing_final_gate",
@@ -572,14 +786,16 @@ def score_from_findings(findings):
         "incomplete_mcp_search",
         "missing_java_multi_agent_runtime",
         "missing_context7_runtime_config",
-        "missing_context7_env",
         "missing_copilot_cli_contract",
         "missing_copilot_cli_skill_layer",
         "missing_copilot_cli_skill_mirror",
+        "skill_mirror_content_drift",
         "missing_global_copilot_cli_skill",
         "tasks_lessons_template_drift",
         "tasks_todo_template_drift",
         "tasks_placeholder_content",
+        "missing_governance_registry",
+        "governance_registry_schema_incomplete",
     }
     critical = count_findings(findings, critical_keys)
     major = count_findings(findings, major_keys)
@@ -592,7 +808,7 @@ def score_from_findings(findings):
     return score, critical, major, minor
 
 
-def emit_report(files_checked, findings, score_tuple):
+def emit_report(files_checked: int, findings: dict, score_tuple: tuple[int, int, int, int]) -> int:
     score, critical, major, minor = score_tuple
     lines = [
         "# Compliance Report",
@@ -614,6 +830,7 @@ def emit_report(files_checked, findings, score_tuple):
             "missing_commit_policy",
             "skill_frontmatter",
             "broken_refs",
+            "machine_path_leak",
             "missing_final_gate",
             "missing_orchestration",
             "missing_dag_reference",
@@ -624,14 +841,16 @@ def emit_report(files_checked, findings, score_tuple):
             "missing_copilot_cli_contract",
             "missing_copilot_cli_skill_layer",
             "missing_copilot_cli_skill_mirror",
+            "skill_mirror_content_drift",
             "missing_global_copilot_cli_skill",
             "tasks_lessons_template_drift",
             "tasks_todo_template_drift",
             "tasks_placeholder_content",
             "missing_java_multi_agent_runtime",
             "missing_context7_runtime_config",
-            "missing_context7_env",
             "missing_skill_routing",
+            "missing_governance_registry",
+            "governance_registry_schema_incomplete",
         ]
         for category in ordered:
             items = findings.get(category, [])
@@ -643,28 +862,47 @@ def emit_report(files_checked, findings, score_tuple):
                     f"- `{item['path']}` - {item['reason']} | Suggested fix: {item['fix']}"
                 )
             lines.append("")
-    OUT.write_text("\n".join(lines), encoding="utf-8")
+    write_lf(OUT, "\n".join(lines) + "\n")
     return score
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Governance compliance audit")
     parser.add_argument(
         "--strict", action="store_true", help="Exit with code 1 when any finding exists"
+    )
+    parser.add_argument(
+        "--include-local-env",
+        action="store_true",
+        help="Include workstation-specific checks for user-global skills, MCP runtime configs, and sibling registries.",
+    )
+    parser.add_argument(
+        "--check-history-paths",
+        action="store_true",
+        help="Also scan tasks/ and plans/ for machine-specific path leaks.",
+    )
+    parser.add_argument(
+        "--workspace-root",
+        type=Path,
+        default=None,
+        help="Optional parent workspace directory for sibling governance registry checks.",
     )
     args = parser.parse_args()
 
     files = collect(MANDATORY_PATTERNS)
     references = collect(REFERENCE_PATTERNS)
-    findings = {}
+    findings: dict = {}
 
     check_core_contracts(files, findings)
     check_reference_integrity(references, findings)
+    check_portability_leaks(findings, include_history=args.check_history_paths)
     check_skill_routing(findings)
     check_java_multi_agent_contract(findings)
     check_copilot_cli_skill_mirrors(findings)
-    check_global_copilot_cli_skills(findings)
-    check_user_mcp_runtime(findings)
+    if args.include_local_env:
+        check_global_copilot_cli_skills(findings)
+        check_user_mcp_runtime(findings)
+        check_governance_registries(findings, workspace_root=args.workspace_root)
     check_tasks_files(findings)
 
     score_tuple = score_from_findings(findings)

@@ -71,13 +71,13 @@ Code/commits/PRs: normal. Off: "stop caveman" / "normal mode".
 - Apply `.github/copilot-commit-message-instructions.md` for all commits.
 - Use Conventional Commits format with PT-BR content.
 
-## Context7 documentation policy (mandatory)
+## Context7 documentation policy (prefer when available)
 
-- Use Context7 before implementation, refactor, and review work.
+- Prefer consulting Context7 MCP before implementation, refactor, and review work when available; fallback to official documentation with an explicit note when unavailable.
 
 ## MCP credential discovery and connection consent (mandatory)
 
-- Before connecting to any MCP server, request user confirmation and list the credential source(s) to be used (redacted; never print secret values).
+- Pre-configured read-only documentation MCP servers (such as Context7) may be queried directly; for sensitive, database/DSN, mutating, or new MCP connections, request user confirmation and list the credential source(s) to be used (redacted; never print secret values).
 - Discovery must include `.copilot/mcp-config.json`, VS Code `profiles/*/mcp.json`, `~/.gemini/antigravity/mcp_config.json`, and referenced environment variables such as `CONTEXT7_API_KEY`.
 - If credentials are not found, report exactly: `credentials not found for requested MCP`.
 

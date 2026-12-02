@@ -1,0 +1,116 @@
+#!/bin/sh
+# preflight-prompt-commit-msg-hook
+# Cross-platform Git commit-msg hook enforcing Conventional Commits.
+
+set -eu
+
+if [ "$#" -lt 1 ]; then
+  echo "Usage: commit-msg <message-file>" >&2
+  exit 1
+fi
+
+HOOK_SELF="$0"
+MSG_FILE="$1"
+export HOOK_SELF MSG_FILE
+
+if command -v python3 >/dev/null 2>&1; then
+  PY_CMD="python3"
+elif command -v python >/dev/null 2>&1; then
+  PY_CMD="python"
+elif command -v py >/dev/null 2>&1; then
+  PY_CMD="py -3"
+else
+  echo "[commit-msg hook] Python runtime not found (tried python3, python, py)." >&2
+  exit 1
+fi
+
+$PY_CMD - <<'PYEOF'
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+CC_TYPES = (
+    "feat", "fix", "docs", "style", "refactor",
+    "perf", "test", "build", "ci", "chore", "revert",
+)
+
+CC_REGEX = re.compile(
+    r"^(?P<type>" + "|".join(CC_TYPES) + r")"
+    r"(?:\((?P<scope>[a-z][a-z0-9-]*)\))?"
+    r"!?: "
+    r"(?P<subject>\S.*)$"
+)
+
+MERGE_REGEX = re.compile(r"^Merge ")
+REVERT_REGEX = re.compile(r"^Revert ")
+
+
+def extract_first_subject_line(raw: str) -> str:
+    for line in raw.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        stripped = line.strip()
+        if stripped:
+            return stripped
+        break
+    return ""
+
+
+def validate_message(raw: str) -> tuple[bool, str]:
+    first_line = extract_first_subject_line(raw)
+    if not first_line:
+        return False, "Commit message is empty."
+
+    if MERGE_REGEX.match(first_line) or REVERT_REGEX.match(first_line):
+        return True, ""
+
+    match = CC_REGEX.match(first_line)
+    if not match:
+        allowed = ", ".join(CC_TYPES)
+        return False, (
+            "Commit message does not follow Conventional Commits.\n"
+            "Expected: <type>(<scope>): <subject> or <type>: <subject>\n"
+            f"Allowed types: {allowed}\n"
+            f"Got: {first_line}"
+        )
+
+    if len(first_line) > 100:
+        return False, (
+            f"Subject line exceeds 100 characters ({len(first_line)} chars).\n"
+            f"Got: {first_line}"
+        )
+
+    if first_line.endswith("."):
+        return False, (
+            "Subject line must not end with a period.\n"
+            f"Got: {first_line}"
+        )
+
+    return True, ""
+
+
+def main() -> int:
+    hook_path = Path(os.environ["HOOK_SELF"]).resolve()
+    msg_file = Path(os.environ["MSG_FILE"])
+    if not msg_file.is_file():
+        print(f"[commit-msg hook] Message file not found: {msg_file}", file=sys.stderr)
+        return 1
+
+    raw = msg_file.read_text(encoding="utf-8", errors="ignore")
+    ok, reason = validate_message(raw)
+    if not ok:
+        print(f"[commit-msg hook] {reason}", file=sys.stderr)
+        return 1
+
+    backup_hook = hook_path.with_name("commit-msg.user-backup")
+    if backup_hook.is_file():
+        chained = subprocess.run([str(backup_hook), str(msg_file)])
+        return chained.returncode
+
+    return 0
+
+
+raise SystemExit(main())
+PYEOF

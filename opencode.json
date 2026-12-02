@@ -4,17 +4,5 @@
     "PRE-FLIGHT.md",
     "CLAUDE.md",
     "AGENTS.md"
-  ],
-  "mcp": {
-    "newrelic": {
-      "type": "local",
-      "command": [
-        "bash",
-        "/home/jonathan/.config/mcp/wrappers/newrelic-mcp.sh"
-      ],
-      "environment": {
-        "NEW_RELIC_API_KEY": "{env:NEW_RELIC_API_KEY}"
-      }
-    }
-  }
+  ]
 }

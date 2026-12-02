@@ -1,9 +1,9 @@
 ---
 name: speckit-workflow
-description: Local OpenCode skill for safe-parity Speckit workflow in the HelenSantosPortfolio repository.
+description: Shared agent skill for safe-parity Speckit workflow in the HelenSantosPortfolio repository.
 ---
 
-# Skill - speckit-workflow (HelenSantosPortfolio)
+# Skill - speckit-workflow (HelenSantosPortfolio - Agent)
 
 ## When to use
 

@@ -1,0 +1,14 @@
+# Normalize line endings to LF across platforms to protect POSIX hooks, bash scripts, and Python tools
+* text=auto eol=lf
+
+# Explicitly enforce LF on shell scripts, hooks, Python, JSON, YAML, and Markdown
+*.sh text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+scripts/commit-msg text eol=lf
+
+# PowerShell scripts remain safe with LF in PowerShell 5.1+ and pwsh 7+
+*.ps1 text eol=lf

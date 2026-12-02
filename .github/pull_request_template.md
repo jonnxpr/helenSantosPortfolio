@@ -1,14 +1,15 @@
 ## Summary
 
-- Describe the purpose of this change.
-
-## Validation
-
-- [ ] `npm run build` (when CSS/JS changed)
-- [ ] Manual smoke test for changed sections
+- 
 
 ## Preflight Evidence
 
-Paste the exact proof line used in the AI session:
+```text
+Preflight OK: README.md, PRE-FLIGHT-PROMPT.md, .copilot/base-instructions.md, CLAUDE.md, .github/copilot-instructions.md
+```
 
-`Preflight OK: <file1>, <file2>, ...`
+## Validation Checklist
+
+- [ ] `python scripts/validate.py --mode fast` passed
+- [ ] `python scripts/validate.py --mode full` passed (`100/100` compliance, `0` precedence findings)
+- [ ] Zero hardcoded personal paths, usernames, or machine-specific references introduced

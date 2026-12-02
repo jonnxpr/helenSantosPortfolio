@@ -1,9 +1,9 @@
 ---
 name: glab-operations
-description: Local GitLab and glab workflow memory for the HelenSantosPortfolio workspace.
+description: Shared agent skill for GitLab and glab workflows in the HelenSantosPortfolio workspace.
 ---
 
-# Skill - glab-operations (HelenSantosPortfolio)
+# Skill - glab-operations (HelenSantosPortfolio - Agent)
 
 ## When to use
 

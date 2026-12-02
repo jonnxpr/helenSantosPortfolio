@@ -63,3 +63,15 @@ Registre aqui as tarefas nao triviais em execucao neste repositorio ou workspace
   - [x] `pwsh -NoProfile -File scripts/validate.ps1 -Mode fast` -> PASS
   - [x] `npm run build` -> PASS
   - [x] `node scripts/start-static.mjs --host 127.0.0.1 --port 8124` -> `200 /`, `404 /does-not-exist.js`
+
+## 2026-12-02 — Aplicacao completa do contrato atualizado do Preflight Prompt
+
+- Objetivo: Alinhar integralmente o repositorio a ultima versao do `PRE-FLIGHT-PROMPT.md` (toolkit multiplataforma, `.gitattributes`, paridade 3-vias de skills, remocao de paths de maquina e workflows GitHub Actions CI).
+- Plano de execucao:
+  1. Atualizar `tools/governance/*`, `scripts/*`, `.gitattributes`, `opencode.json` e workflows de CI.
+  2. Remover caminhos absolutos de maquina/usuario e harmonizar politicas Context7 e consentimento MCP.
+  3. Sincronizar skills 3-vias e validar com `python scripts/validate.py --mode full`.
+- Evidencias esperadas: `validate-full PASSED`, `audit-compliance.py --strict` = `100`, `verify-precedence.py --strict` = `0`, `validate-mandatory-rules.py --strict` = `PASS`.
+- Status/Resultado:
+  - [x] Superficies, toolkit, CI e skills 3-vias sincronizados
+  - [x] Validacao completa aprovada com zero findings

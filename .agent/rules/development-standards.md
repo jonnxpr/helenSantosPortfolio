@@ -40,9 +40,9 @@ Code/commits/PRs: normal. Off: "stop caveman" / "normal mode".
 - Historical lessons must never be replaced by placeholders.
 - `tasks/todo.md` must track the current non-trivial work with objective, execution plan, expected evidence, and status/result.
 
-## Context7 documentation policy (mandatory)
+## Context7 documentation policy (prefer when available)
 
-- Use Context7 before implementation, refactor, and review decisions.
+- Prefer consulting Context7 MCP before implementation, refactor, and review work when available; fallback to official documentation with an explicit note when unavailable.
 
 ## Plan persistence (mandatory)
 

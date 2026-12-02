@@ -1,0 +1,57 @@
+name: Governance CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate-governance:
+    name: Validate (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Run full governance and static build validation suite
+        run: python scripts/validate.py --mode full
+
+      - name: Verify git repo discovery helper
+        run: python scripts/discover-git-repo.py .
+
+      - name: Install and smoke-test commit-msg hook
+        shell: bash
+        run: |
+          python scripts/install-commit-msg-hook.py
+          tmp_ok="$(mktemp)"
+          printf 'feat(governance): validar hook multiplataforma em ci\n' > "$tmp_ok"
+          sh scripts/commit-msg "$tmp_ok"
+          tmp_bad="$(mktemp)"
+          printf 'Invalid commit message.\n' > "$tmp_bad"
+          if sh scripts/commit-msg "$tmp_bad" 2>/dev/null; then
+            echo "Expected invalid commit message to fail" >&2
+            exit 1
+          fi
+          rm -f "$tmp_ok" "$tmp_bad"

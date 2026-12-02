@@ -42,3 +42,8 @@ tasks/*.sarif
 !scripts/jdk-env.ps1
 !scripts/gradlew-jdk.ps1
 !scripts/mvn-jdk.ps1
+
+# Generated governance evidence
+*.sarif
+tasks/cross-repo-validation-report.md
+.governance/repos.local.json

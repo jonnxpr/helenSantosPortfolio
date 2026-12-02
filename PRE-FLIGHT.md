@@ -62,13 +62,13 @@ Then include one single objective next action to unblock.
 - Historical lessons must never be replaced by placeholders.
 - `tasks/todo.md` must track the current non-trivial work with objective, execution plan, expected evidence, and status/result.
 
-## Context7 documentation policy (mandatory)
+## Context7 documentation policy (prefer when available)
 
-- Use Context7 for implementation, refactor, and review decisions.
+- Prefer consulting Context7 MCP before implementation, refactor, and review work when available; fallback to official documentation with an explicit note when unavailable.
 
 ## Shared governance repository (mandatory context)
 
-- Long-lived shared governance memory, reusable templates, and rollout notes now have a sibling repository: `/media/jonathan/Dados2/Documentos/helen-santos-portfolio-governance`.
+- Long-lived shared governance memory, reusable templates, and rollout notes now have a sibling repository: `../helen-santos-portfolio-governance`.
 - This primary repository remains authoritative for product code, content, repo-local instructions, and product automation.
 
 ## Speckit safe parity (mandatory)
@@ -79,7 +79,7 @@ Then include one single objective next action to unblock.
 
 ## MCP credential discovery and connection consent (mandatory)
 
-- Before connecting to any MCP server, request user confirmation and list the credential source(s) to be used (redacted; never print secret values).
+- Pre-configured read-only documentation MCP servers (such as Context7) may be queried directly; for sensitive, database/DSN, mutating, or new MCP connections, request user confirmation and list the credential source(s) to be used (redacted; never print secret values).
 - Discovery order must cover workspace/project files, OpenCode config, `.copilot/mcp-config.json`, VS Code `profiles/*/mcp.json`, `~/.gemini/antigravity/mcp_config.json`, and referenced environment variables such as `CONTEXT7_API_KEY`.
 - If credentials are not found, report exactly: `credentials not found for requested MCP`.
 

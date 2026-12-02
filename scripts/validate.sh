@@ -1,51 +1,17 @@
 #!/usr/bin/env bash
-# Validação rápida ou completa do ecossistema HelenSantosPortfolio
-# Uso: ./validate.sh [fast|full]
 set -euo pipefail
 
 MODE="${1:-fast}"
-if [[ "$MODE" != "fast" && "$MODE" != "full" ]]; then
-    echo "Usage: $0 [fast|full]" >&2
-    exit 1
-fi
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PY_SCRIPT="${SCRIPT_DIR}/validate.py"
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FAILURES=()
-
-invoke_gate() {
-    local label="$1"
-    local work_dir="$2"
-    shift 2
-    echo ""
-    echo -e "\033[36m=== $label ===\033[0m"
-    local saved_dir
-    saved_dir="$(pwd)"
-    cd "$work_dir"
-    if "$@"; then
-        echo -e "  \033[32mPASSED\033[0m"
-    else
-        echo -e "  \033[31mFAILED\033[0m"
-        FAILURES+=("$label")
-    fi
-    cd "$saved_dir"
-}
-
-invoke_gate "verify-precedence" "$ROOT_DIR" python3 tools/governance/verify-precedence.py
-invoke_gate "verify-metadata-sync" "$ROOT_DIR" node scripts/verify-metadata-sync.mjs
-
-if [[ "$MODE" == "full" ]]; then
-    invoke_gate "npm build" "$ROOT_DIR" npm run build
-fi
-
-echo ""
-echo "============================="
-if [[ ${#FAILURES[@]} -eq 0 ]]; then
-    echo -e "\033[32mvalidate-$MODE PASSED\033[0m"
-    exit 0
+if command -v python3 >/dev/null 2>&1; then
+  exec python3 "$PY_SCRIPT" --mode "$MODE"
+elif command -v python >/dev/null 2>&1; then
+  exec python "$PY_SCRIPT" --mode "$MODE"
+elif command -v py >/dev/null 2>&1; then
+  exec py -3 "$PY_SCRIPT" --mode "$MODE"
 else
-    echo -e "\033[31mvalidate-$MODE FAILED (${#FAILURES[@]} gate(s)):\033[0m"
-    for f in "${FAILURES[@]}"; do
-        echo -e "  \033[31m- $f\033[0m"
-    done
-    exit 1
+  printf 'ERROR: Python runtime not found (tried python3, python, py).\n' >&2
+  exit 1
 fi
